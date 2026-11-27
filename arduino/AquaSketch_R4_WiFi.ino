@@ -11,10 +11,9 @@
 //   LED amarillo → D9  (pata larga) → resistencia 220Ω → riel azul → GND
 //   (el LED "L" integrado de la placa responde junto al rojo)
 //   Higrómetro humedad suelo → VCC→5V, GND→GND, AO→A0 (ANALÓGICO, no DO)
-//   Módulo relé (kit 37 #7)  → VCC→5V, GND→GND, IN→D8 · COM+NO → bomba 5V
-//   Bomba: +5V (del protoboard/USB) → COM del relé; NO → terminal de la bomba;
-//   GND de la bomba → riel azul. (La placa alimenta; si la bomba forza,
-//   usar batería 9V con regulador o alimentación externa de 5V.)
+//   Micro servo SG90 (actuador de riego): marrón→GND, rojo→5V,
+//     naranja (señal)→D8 · 0° = riego OFF · 90° = riego ON (compuerta)
+//   (sin relé ni bomba: el SG90 simula la apertura de la compuerta de riego)
 //
 // CÓMO SE CONECTA EL CELULAR:
 //   1) Sube este sketch con el Arduino IDE (Board: UNO R4 WiFi).
@@ -30,26 +29,30 @@
 //   GET /status        → JSON {LED, LED2, bomba, auto, thr, T, HS, U, sensor}
 //   GET /cmd?value=X   → LED_ON | LED_OFF | LED2_ON | LED2_OFF |
 //                        PUMP_ON | PUMP_OFF | AUTO_ON | AUTO_OFF | THR=n | STATUS
-//   (Riego manual en la demo: la bomba se controla desde la app.
-//    Con AUTO_ON, si HS cae bajo el umbral (THR) la bomba se prende
-//    sola y se apaga cuando HS vuelve (histéresis de +5%).)
+//   (Riego manual en la demo: la compuerta SG90 se controla desde la app.
+//    PUMP_ON → servo a 90° (riego) · PUMP_OFF → servo a 0°.
+//    Con AUTO_ON, si HS cae bajo el umbral (THR) la compuerta se abre
+//    sola y se cierra cuando HS vuelve (histéresis de +5%).)
 // ===========================================================
 
 #include "WiFiS3.h"
+#include <Servo.h>   // actuador de riego: micro servo SG90 en D8
 
 const int PIN_LED_ROJO     = 12;
 const int PIN_LED_AMARILLO = 9;
-const int PIN_BOMBA        = 8;    // opcional (relé); sin uso en esta demo
-const int PIN_SOIL         = A0;   // opcional (higrómetro) para HS real
+const int PIN_SERVO        = 8;    // señal PWM del SG90 (marrón→GND, rojo→5V)
+const int PIN_SOIL         = A0;   // higrómetro (húmedad de suelo)
 
 char ssid[] = "AquaSmartAP";
 char pass[] = "aquasmart123";
 
 WiFiServer server(80);
 
+Servo compuertaRiego;   // SG90: 0° cerrado · 90° "regando"
+
 bool ledRojo = false;
 bool ledAmarillo = false;
-bool bombaOn = false;
+bool bombaOn = false;     // "riego activo" (compuerta abierta)
 bool riegoAuto = false;   // AUTO_ON/AUTO_OFF desde la app
 int  umbralAuto = 30;     // THR=n desde la app (% de humedad de suelo)
 
@@ -61,11 +64,11 @@ void setup() {
   Serial.begin(115200);
   pinMode(PIN_LED_ROJO, OUTPUT);
   pinMode(PIN_LED_AMARILLO, OUTPUT);
-  pinMode(PIN_BOMBA, OUTPUT);
   pinMode(LED_BUILTIN, OUTPUT);
+  compuertaRiego.attach(PIN_SERVO, 500, 2400);   // SG90: pulso 500–2400 µs
   digitalWrite(PIN_LED_ROJO, LOW);
   digitalWrite(PIN_LED_AMARILLO, LOW);
-  digitalWrite(PIN_BOMBA, LOW);
+  compuertaRiego.write(0);   // riego OFF al partir
 
   if (WiFi.status() == WL_NO_MODULE) {
     Serial.println("Sin modulo WiFi :(");
@@ -92,7 +95,7 @@ void aplicarEstado() {
   digitalWrite(PIN_LED_ROJO, ledRojo ? HIGH : LOW);
   digitalWrite(LED_BUILTIN,  ledRojo ? HIGH : LOW);   // "L" de la placa con el rojo
   digitalWrite(PIN_LED_AMARILLO, ledAmarillo ? HIGH : LOW);
-  digitalWrite(PIN_BOMBA, bombaOn ? HIGH : LOW);
+  compuertaRiego.write(bombaOn ? 90 : 0);   // SG90: 90° = compuerta abierta (riego)
 }
 
 void loop() {
@@ -164,6 +167,7 @@ String construirJSON() {
   json += "\"LED\":";    json += (ledRojo     ? "true" : "false");
   json += ",\"LED2\":";  json += (ledAmarillo ? "true" : "false");
   json += ",\"bomba\":"; json += (bombaOn     ? "true" : "false");
+  json += ",\"servo\":"; json += String(bombaOn ? 90 : 0);   // ángulo del SG90
   json += ",\"auto\":";  json += (riegoAuto   ? "true" : "false");
   json += ",\"thr\":";   json += String(umbralAuto);
   json += ",\"T\":20.5";                        // demo: fijo (reemplazar por DHT11 real)
