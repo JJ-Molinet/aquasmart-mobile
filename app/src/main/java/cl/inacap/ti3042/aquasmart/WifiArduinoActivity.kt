@@ -23,6 +23,10 @@ class WifiArduinoActivity : AppCompatActivity() {
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var ip = "192.168.4.1"
+    private val db by lazy { DbHelper(this) }
+    private var autoThr = 30.0   // umbral local mostrado en la app (THR=n al sketch)
+    private var pollActivo = false
+    private var pollJob: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -36,6 +40,23 @@ class WifiArduinoActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnLedOffWiFi).setOnClickListener { comandar("LED_OFF") }
         findViewById<Button>(R.id.btnLed2OnWiFi).setOnClickListener { comandar("LED2_ON") }
         findViewById<Button>(R.id.btnLed2OffWiFi).setOnClickListener { comandar("LED2_OFF") }
+        findViewById<Button>(R.id.btnPumpOnWiFi).setOnClickListener { comandar("PUMP_ON") }
+        findViewById<Button>(R.id.btnPumpOffWiFi).setOnClickListener { comandar("PUMP_OFF") }
+        findViewById<Button>(R.id.btnAutoOnWiFi).setOnClickListener { comandar("AUTO_ON") }
+        findViewById<Button>(R.id.btnAutoOffWiFi).setOnClickListener { comandar("AUTO_OFF") }
+        findViewById<Button>(R.id.btnThrUpWiFi).setOnClickListener {
+            autoThr = (autoThr + 5.0).coerceAtMost(100.0)
+            comandar("THR=${autoThr.toInt()}")
+        }
+        findViewById<Button>(R.id.btnThrDownWiFi).setOnClickListener {
+            autoThr = (autoThr - 5.0).coerceAtLeast(0.0)
+            comandar("THR=${autoThr.toInt()}")
+        }
+        findViewById<Button>(R.id.btnHistWiFi).setOnClickListener { mostrarHistorial() }
+        findViewById<Button>(R.id.btnAutoPollWiFi).setOnClickListener {
+            pollActivo = !pollActivo
+            if (pollActivo) iniciarPoll() else detenerPoll()
+        }
 
         log("💡 Conecta el teléfono al AP del Arduino (AquaSmartAP) y toca «Conectar».")
         log("(snip) Ruta del sketch: arduino/AquaSketch_R4_WiFi.ino en el repo.")
@@ -47,20 +68,106 @@ class WifiArduinoActivity : AppCompatActivity() {
             try {
                 val json = httpGet("http://$ip/status")
                 val o = JSONObject(json)
+                val t = o.optDouble("T", 0.0)
+                val hs = o.optDouble("HS", 0.0)
+                val ha = o.optDouble("U", 0.0)
+                val bomba = o.optBoolean("bomba", false)
+                val thrPlaca = o.optInt("thr", autoThr.toInt()).toDouble()
                 val estado =
                     "💡 LED=${if (o.optBoolean("LED", false)) "ON" else "off"}   " +
                         "💡💡 LED2=${if (o.optBoolean("LED2", false)) "ON" else "off"}   " +
-                        "🚿 bomba=${if (o.optBoolean("bomba", false)) "ON" else "off"}\n" +
-                        "🌡️ T=${o.optDouble("T", 0.0)}°C 🌱 HS=${o.optDouble("HS", 0.0)}% " +
-                        "(sensor: ${o.optString("sensor", "—")})"
+                        "🚿 bomba=${if (bomba) "ON" else "off"}   " +
+                        "🤖 auto=${if (o.optBoolean("auto", false)) "ON" else "off"} (THR=$thrPlaca%)\n" +
+                        "🌡️ T=$t°C 🌱 HS=$hs% 💧 HA=$ha% (sensor: ${o.optString("sensor", "—")})"
+                // almacenamiento de datos de sensores en SQLite (misma tabla
+                // lecturas del modo Bluetooth → historial unificado)
+                db.insertLectura(
+                    Lectura(
+                        ts = System.currentTimeMillis(),
+                        temperatura = t,
+                        humedadAire = ha,
+                        humedadSuelo = hs,
+                        bomba = bomba,
+                        umbral = thrPlaca,
+                        dispositivo = "R4WiFi@$ip"
+                    )
+                )
+                val n = db.latestLecturas(1_000_000).size
                 conUI {
                     findViewById<TextView>(R.id.tvEstadoArduino).text = estado
-                    log("✅ Estado recibido del Arduino.")
+                    log("✅ Estado recibido y 💾 guardado en SQLite (lectura #$n).")
                 }
             } catch (e: Exception) {
-                conUI { log("❌ No se pudo conectar a http://$ip — ${e.message}")}
+                conUI { log("❌ No se pudo conectar a http://$ip — ${e.message}") }
             }
         }
+    }
+
+    /** Refresca /status cada 5 s para acumular lecturas en el historial. */
+    private fun iniciarPoll() {
+        pollActivo = true
+        pollJob = scope.launch {
+            while (isActive && pollActivo) {
+                try {
+                    val json = httpGet("http://$ip/status")
+                    val o = JSONObject(json)
+                    val t = o.optDouble("T", 0.0)
+                    val hs = o.optDouble("HS", 0.0)
+                    val ha = o.optDouble("U", 0.0)
+                    val bomba = o.optBoolean("bomba", false)
+                    val thrPlaca = o.optInt("thr", autoThr.toInt()).toDouble()
+                    db.insertLectura(
+                        Lectura(
+                            ts = System.currentTimeMillis(),
+                            temperatura = t,
+                            humedadAire = ha,
+                            humedadSuelo = hs,
+                            bomba = bomba,
+                            umbral = thrPlaca,
+                            dispositivo = "R4WiFi@$ip"
+                        )
+                    )
+                    conUI {
+                        findViewById<TextView>(R.id.tvEstadoArduino).text =
+                            "💡 LED=${if (o.optBoolean("LED", false)) "ON" else "off"}   " +
+                                "💡💡 LED2=${if (o.optBoolean("LED2", false)) "ON" else "off"}   " +
+                                "🚿 bomba=${if (bomba) "ON" else "off"}   " +
+                                "🤖 auto=${if (o.optBoolean("auto", false)) "ON" else "off"} (THR=$thrPlaca%)\n" +
+                                "🌡️ T=$t°C 🌱 HS=$hs% 💧 HA=$ha% (sensor: ${o.optString("sensor", "—")})"
+                        log("🔄 auto-poll: 💾 HS=$hs% → SQLite (${if (bomba) "bomba ON" else "bomba off"})")
+                    }
+                } catch (e: Exception) {
+                    conUI { log("❌ auto-poll falló: ${e.message}") }
+                }
+                delay(5000)
+            }
+        }
+        conUI { log("🔄 Auto-poll cada 5 s ACTIVADO — cada lectura se guarda en SQLite.") }
+    }
+
+    private fun detenerPoll() {
+        pollJob?.cancel()
+        pollJob = null
+        conUI { log("⏸️ Auto-poll detenido.") }
+    }
+
+    private fun mostrarHistorial() {
+        val fila = db.latestLecturas(50)
+        if (fila.isEmpty()) {
+            android.widget.Toast.makeText(this, "Sin lecturas guardadas todavía.", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val deWiFi = fila.filter { it.dispositivo.startsWith("R4WiFi") }
+        val texto = deWiFi.ifEmpty { fila }.joinToString("\n") { l ->
+            val fecha = java.text.SimpleDateFormat("dd-MM HH:mm:ss", java.util.Locale.US)
+                .format(java.util.Date(l.ts))
+            "$fecha   T=${l.temperatura}°C  HS=${l.humedadSuelo}%  bomba=${if (l.bomba) "ON" else "off"}  (${l.dispositivo})"
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Historial de ${if (deWiFi.isEmpty()) fila.size else deWiFi.size} lecturas (SQLite)")
+            .setMessage(texto)
+            .setPositiveButton("Cerrar", null)
+            .show()
     }
 
     private fun comandar(cmd: String) {

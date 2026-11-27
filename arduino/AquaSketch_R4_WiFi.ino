@@ -10,7 +10,11 @@
 //   LED rojo     → D12 (pata larga) → resistencia 220Ω → riel azul → GND
 //   LED amarillo → D9  (pata larga) → resistencia 220Ω → riel azul → GND
 //   (el LED "L" integrado de la placa responde junto al rojo)
-//   Opcional: higrómetro en A0 · bomba/relé en D8
+//   Higrómetro humedad suelo → VCC→5V, GND→GND, AO→A0 (ANALÓGICO, no DO)
+//   Módulo relé (kit 37 #7)  → VCC→5V, GND→GND, IN→D8 · COM+NO → bomba 5V
+//   Bomba: +5V (del protoboard/USB) → COM del relé; NO → terminal de la bomba;
+//   GND de la bomba → riel azul. (La placa alimenta; si la bomba forza,
+//   usar batería 9V con regulador o alimentación externa de 5V.)
 //
 // CÓMO SE CONECTA EL CELULAR:
 //   1) Sube este sketch con el Arduino IDE (Board: UNO R4 WiFi).
@@ -23,11 +27,12 @@
 //      → IP 192.168.4.1 → Conectar → botones 💡/🌑/💡💡/🌑🌑.
 //
 // ENDPOINTS HTTP:
-//   GET /status        → JSON {LED, LED2, bomba, T, HS, U, sensor}
+//   GET /status        → JSON {LED, LED2, bomba, auto, thr, T, HS, U, sensor}
 //   GET /cmd?value=X   → LED_ON | LED_OFF | LED2_ON | LED2_OFF |
-//                        PUMP_ON | PUMP_OFF | STATUS
-//   (Sin riego automático: la demo es manual, así el estado no
-//    salta solo mientras el higrómetro está desconectado.)
+//                        PUMP_ON | PUMP_OFF | AUTO_ON | AUTO_OFF | THR=n | STATUS
+//   (Riego manual en la demo: la bomba se controla desde la app.
+//    Con AUTO_ON, si HS cae bajo el umbral (THR) la bomba se prende
+//    sola y se apaga cuando HS vuelve (histéresis de +5%).)
 // ===========================================================
 
 #include "WiFiS3.h"
@@ -45,6 +50,8 @@ WiFiServer server(80);
 bool ledRojo = false;
 bool ledAmarillo = false;
 bool bombaOn = false;
+bool riegoAuto = false;   // AUTO_ON/AUTO_OFF desde la app
+int  umbralAuto = 30;     // THR=n desde la app (% de humedad de suelo)
 
 // Calibración del higrómetro (cuando lo conectes, ajusta estos dos):
 const float SOIL_AIRE = 620.0;
@@ -132,10 +139,24 @@ String procesarPeticion(String peticion) {
     else if (valor == "LED2_OFF") ledAmarillo = false;
     else if (valor == "PUMP_ON")  bombaOn = true;
     else if (valor == "PUMP_OFF") bombaOn = false;
+    else if (valor == "AUTO_ON")  riegoAuto = true;
+    else if (valor == "AUTO_OFF") { riegoAuto = false; bombaOn = false; }
+    else if (valor.startsWith("THR=")) {
+      int t = valor.substring(4).toInt();
+      if (t >= 0 && t <= 100) umbralAuto = t;
+    }
     // "STATUS" no cambia nada, solo responde con el JSON
   }
+  evaluarRiegoAuto();   // si riegoAuto, decide la bomba según HS (histéresis)
   aplicarEstado();
   return construirJSON();
+}
+
+void evaluarRiegoAuto() {
+  if (!riegoAuto) return;
+  float hs = humedadSuelo();
+  if (hs < umbralAuto)      bombaOn = true;   // muy seco → regar
+  else if (hs >= umbralAuto + 5.0) bombaOn = false; // húmedo suficiente → parar
 }
 
 String construirJSON() {
@@ -143,6 +164,8 @@ String construirJSON() {
   json += "\"LED\":";    json += (ledRojo     ? "true" : "false");
   json += ",\"LED2\":";  json += (ledAmarillo ? "true" : "false");
   json += ",\"bomba\":"; json += (bombaOn     ? "true" : "false");
+  json += ",\"auto\":";  json += (riegoAuto   ? "true" : "false");
+  json += ",\"thr\":";   json += String(umbralAuto);
   json += ",\"T\":20.5";                        // demo: fijo (reemplazar por DHT11 real)
   json += ",\"HS\":";    json += String(humedadSuelo(), 1);
   json += ",\"U\":35";

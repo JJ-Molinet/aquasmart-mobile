@@ -99,6 +99,102 @@
             android:text="🌑🌑 Apagar LED 2" />
     </LinearLayout>
 
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:layout_marginTop="8dp">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnPumpOnWiFi"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:backgroundTint="@color/aquaDark"
+            android:text="💧 Bomba ON" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnPumpOffWiFi"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:backgroundTint="@color/soil"
+            android:text="✋ Bomba OFF" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:layout_marginTop="8dp">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnAutoOnWiFi"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:backgroundTint="@color/aquaAccent"
+            android:text="🤖 Riego AUTO" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnAutoOffWiFi"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:backgroundTint="@color/soil"
+            android:text="✋ Riego manual" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:layout_marginTop="8dp">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnThrDownWiFi"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:backgroundTint="@color/aquaDark"
+            android:text="🎯 Umbral −5" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnThrUpWiFi"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:backgroundTint="@color/aquaAccent"
+            android:text="🎯 Umbral +5" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:layout_marginTop="8dp">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnAutoPollWiFi"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:backgroundTint="@color/aquaDark"
+            android:text="🔄 Auto 5s (guardar)" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnHistWiFi"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:backgroundTint="@color/soil"
+            android:text="📋 Historial SQLite" />
+    </LinearLayout>
+
     <TextView
         android:id="@+id/tvWiFiLog"
         android:layout_width="match_parent"
